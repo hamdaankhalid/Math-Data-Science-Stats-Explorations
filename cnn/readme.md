@@ -19,4 +19,3 @@ Side note: The activation function when it's linear can only solve linear proble
 A neuron takes x1...xn and the goal of training is to find w1.....wn, and b. Such that we can find a w.x + b that defined a hyperplane. When we combine many hyperplanes the idea is that we should be able to estimate non-linear relations similar to estimating a circle with many small lines
 The activation function is what "blends" the layers of neurons together without stacking them into one hyperplane.
 
-### Limitations of a single neuron

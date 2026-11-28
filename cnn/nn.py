@@ -72,29 +72,37 @@ class Neuron:
     self.last_input: list[float] = None
     self.last_z: float = None
 
-  def predict(self, input: list[float], forward_mode: bool = True) -> float:
-    if (len(input)!= len(self.weights)):
-      raise Exception()
-    if (forward_mode):
-      self.last_input = input
+  # Just weighted sum + bias followed by activation function
+  def predict(self, input: list[float]) -> float:
+    return self.activation_func.process(self._weighted_sum(input))
+
+  def forward(self, input: list[float]) -> float:
+      self.last_input = input # store some data that we need to use during backward pass
+      self.last_z = self._weighted_sum(input)
+      return self.last_z
+
+  def _weighted_sum(self, input: list[float]) -> float:
     res = 0
     for w, x in zip(self.weights, input):
       res += w*x
     res += self.bias
-    if (forward_mode):
-      self.last_z = res
-    return self.activation_func.process(res)
+    return res
 
   # The rule is: backward should take a gradient shaped like the output predict returned. 
   # Each output gets its own gradient.
-  # TODO: genuinely wtf is hapening here? This needs more studying by me
+  # backward will adjust the weights according to the opposite direction of the gradient
   def backward(self, grad_output: float, learning_rate: float) -> list[float]:
     # Step 1: use last_z to pass the blame through the activation
     # This turns "how wrong the output was" into "how wrong the weighted sum was."
     dz = grad_output * self.activation_func.derivative(self.last_z)
+    # Step 2: blame for each input, i.e. how the loss changes if input i changes (z = sum(w_i * x_i) + b, so dz/dx_i = w_i).
+    # Computed BEFORE updating, using the same weights the forward pass used.
+    # Returned so the previous layer can continue backprop.
     grad_input = [dz * w for w in self.weights]
+    # Step 3: blame for each weight is dz * x_i (dz/dw_i = x_i); step against it.
     for i in range(len(self.weights)):
       self.weights[i] -= learning_rate * dz * self.last_input[i]
+    # Step 4: blame for the bias is just dz (dz/db = 1).
     self.bias -= learning_rate * dz
     return grad_input
 
@@ -103,12 +111,15 @@ class Layer:
   def __init__(self, inputs_per_neuron, num_neurons, activation_func):
     self.neurons: list[Neuron] = [Neuron(inputs_per_neuron, activation_func) for _ in range(0, num_neurons)]
 
-  def forward(self, xs: list[float], forward_mode: bool) -> list[float]:
-      return [neuron.predict(xs, forward_mode) for neuron in self.neurons]
+  def predict(self, xs: list[float]) -> list[float]:
+      return [neuron.predict(xs) for neuron in self.neurons]
+
+  def forward(self, xs: list[float]) -> list[float]:
+      return [neuron.forward(xs) for neuron in self.neurons]
 
   def backward(self, grads: list[float], learning_rate: float) -> list[float]:
     grad_input = [0.0] * len(self.neurons[0].weights)
-    for neuron, g in zip(self.neurons, grads):
+    for neuron, g in zip(self.neurons, grads): # each gradient corresponds to a neuron
       for i, gi in enumerate(neuron.backward(g, learning_rate)):
         grad_input[i] += gi
     return grad_input
@@ -130,25 +141,29 @@ class Network:
       last_layer_output_cnt = len(layer.neurons)
       self.layers.append(layer)
 
+  # SGD
   def train(self, xs: list[list[float]], ys: list[list[float]], epochs: int, learning_rate: float, loss: Loss) -> None: 
     rand = Random()
     for epoch in range(0, epochs):
       pairs = list(zip(xs, ys))
       rand.shuffle(pairs)
       for x, y in pairs:
-        grads = loss.derivative(self._forward(x), y)
+        y_pred = self._forward(x)
+        grads = loss.derivative(y_pred, y) # here we get the gradient of the loss function at this stage
         self._backward(grads, learning_rate)
-      if epoch % 100 == 0:
-        total = sum(loss.loss(self._forward(x, False), y) for x, y in zip(xs, ys)) / len(xs)
-        print(f"Epoch {epoch} Loss: {total}")
+      # if epoch % 100 == 0:
+      #   total = sum(loss.loss(self._forward(x, False), y) for x, y in zip(xs, ys)) / len(xs)
+      #   print(f"Epoch {epoch} Loss: {total}")
 
   def predict(self, x: list[float]) -> list[float]:
-    return self._forward(x, False)
+    for layer in self.layers:
+      x = layer.predict(x)
+    return x
 
-  def _forward(self, x: list[float], forward_mode: bool = True) -> list[float]:
+  def _forward(self, x: list[float]) -> list[float]:
     # forward pass, when we send data every x goes to every neuron in the next layer and then forward?
     for layer in self.layers:
-      x = layer.forward(x, forward_mode)   # every neuron sees all of x
+      x = layer.forward(x)   # every neuron sees all of x
     return x
 
   def _backward(self, grad_output: list[float], learning_rate: float) -> None:
@@ -218,5 +233,5 @@ def train_classifier():
     print(f"{point} -> class {cls} ({probs[cls]:.0%} confident)")
 
 
-# train_for_line()
-# train_classifier()
+train_for_line()
+train_classifier()
